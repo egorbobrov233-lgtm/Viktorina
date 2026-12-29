@@ -8,9 +8,29 @@ input{width:90%;max-width:420px;text-align:center}.w{display:block;width:100%;ma
 .g{display:grid;grid-template-columns:1fr 1fr;gap:12px}.o{background:#fdf6e3;color:#0f3d3e;border-radius:12px;padding:.6em}.ok{background:#8ee59b}
 #qr{background:#fff;padding:14px;display:inline-block;border-radius:12px}.p{display:inline-block;margin:6px;padding:.3em .8em;border:2px solid #ffb703;border-radius:99px}
 </style></head><body><main id="app"></main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
+// Связь телефонов с телевизором через открытый MQTT-сервер
+const BROKER='wss://broker.emqx.io:8084/mqtt';
+const emitter=o=>{const e={};o.on=(k,f)=>{e[k]=f};o.emit=(k,v)=>e[k]&&e[k](v);return o};
+function Peer(id){
+ const me=id||'p'+Math.random().toString(36).slice(2,10),self=emitter({}),conns={};
+ const mq=mqtt.connect(BROKER,{connectTimeout:10000});
+ const pub=(t,m)=>mq.publish(t,JSON.stringify(m),{qos:1});
+ let host,link,up=false;
+ const t=setTimeout(()=>{if(!up)self.emit('error',{type:'network'})},15000);
+ mq.on('message',(topic,buf)=>{let d;try{d=JSON.parse(buf)}catch(e){return}
+  if(link)return link.emit('data',d);
+  if(!d||!d.c||!d.m)return;
+  const c=conns[d.c]||(conns[d.c]=emitter({open:true,send:m=>pub('shchelk/'+me+'/down/'+d.c,m)}));
+  if(!c.ready){c.ready=true;self.emit('connection',c)}
+  c.emit('data',d.m)});
+ mq.on('connect',()=>{if(up)return;up=true;clearTimeout(t);
+  if(id)mq.subscribe('shchelk/'+me+'/up',{qos:1},()=>self.emit('open'));else self.emit('open')});
+ self.connect=target=>{host=target;link=emitter({send:m=>pub('shchelk/'+host+'/up',{c:me,m})});const c=link;
+  mq.subscribe('shchelk/'+host+'/down/'+me,{qos:1},()=>c.emit('open'));return c};
+ return self}
 // Формат вопроса: вопрос|ПРАВИЛЬНЫЙ|неверный|неверный|неверный
 const SETS={
 "Эрудиция":`Какая планета самая большая в Солнечной системе?|Юпитер|Сатурн|Нептун|Марс
@@ -50,7 +70,7 @@ const h=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"
 const mix=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const room=new URLSearchParams(location.search).get('r');
 if(location.protocol==='file:')app.innerHTML='<h1>Нужна ссылка</h1><p>Сначала разместите файл в интернете, иначе телефоны не подключатся.</p>';
-else if(!window.Peer||!window.QRCode)app.textContent='Не загрузились библиотеки. Проверьте интернет и обновите страницу.';
+else if(!window.mqtt||!window.QRCode)app.textContent='Не загрузились библиотеки. Проверьте интернет и обновите страницу.';
 else room?phone():tv();
 
 function tv(){
@@ -78,6 +98,7 @@ function tv(){
  function reveal(msg){state='show';draw(msg,true);sync();wait(5,next)}
  function miss(){const p=P[who];p.score-=50;locked.add(who);const m=`Мимо, ${p.name}! Минус 50`;say(m);
   Object.keys(P).every(i=>locked.has(i))?reveal(m):open(m+'. Остальные, ваш шанс')}
+ app.innerHTML='<h2>Подключаемся…</h2>';
  peer.on('open',lobby);
  peer.on('error',e=>app.innerHTML=`<p>Ошибка связи (${h(e.type)}). Обновите страницу.</p>`);
  peer.on('connection',c=>c.on('data',m=>{
@@ -96,8 +117,8 @@ function phone(){
   app.innerHTML='<h2>Подключаемся…</h2>';const peer=new Peer();
   const fail=()=>app.innerHTML='<h2>Нет связи с телевизором</h2><p>Подключитесь к тому же Wi-Fi и обновите страницу.</p>';
   peer.on('error',fail);peer.on('open',()=>{const c=peer.connect('shchelk-'+room,{reliable:true});
-   const send=m=>c.send({...m,id});c.on('open',()=>send({t:'join',name}));c.on('close',fail);
-   c.on('data',m=>{const head=`<p>${h(name)}: ${m.score??0}</p>`;
+   const send=m=>c.send({...m,id});let got=false;c.on('open',()=>{send({t:'join',name});setTimeout(()=>{if(!got)fail()},10000)});c.on('close',fail);
+   c.on('data',m=>{got=true;const head=`<p>${h(name)}: ${m.score??0}</p>`;
     if(m.v==='buzz'){app.innerHTML=head+`<button id="buzz" ${m.off?'disabled':''}>Жми!</button>`;$('#buzz').onclick=()=>send({t:'buzz'})}
     else if(m.v==='ans'){app.innerHTML=head+'<h2>Вы первые! Выбирайте</h2>'+m.o.map((o,i)=>`<button class="w" data-i="${i}">${h(o)}</button>`).join('');
      app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>send({t:'ans',i:+b.dataset.i}))}
