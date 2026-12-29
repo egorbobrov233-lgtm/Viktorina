@@ -1,0 +1,106 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Щелчок: викторина для компании</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f3d3e;color:#fdf6e3;font:600 clamp(16px,2.2vw,30px)/1.35 system-ui,sans-serif;text-align:center}
+main{max-width:1100px;margin:auto;padding:3vh 16px}h1{font-size:2.2em;margin:.2em}h2{margin:.5em 0}
+button,input{font:inherit;border:0;border-radius:14px;padding:.7em 1.2em;margin:6px}button{background:#ffb703;color:#1b1b1b;cursor:pointer}button:disabled{opacity:.35}
+input{width:90%;max-width:420px;text-align:center}.w{display:block;width:100%;margin:10px 0}
+#buzz{width:min(80vw,360px);height:min(80vw,360px);border-radius:50%;background:#ef476f;color:#fff;font-size:2em}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:12px}.o{background:#fdf6e3;color:#0f3d3e;border-radius:12px;padding:.6em}.ok{background:#8ee59b}
+#qr{background:#fff;padding:14px;display:inline-block;border-radius:12px}.p{display:inline-block;margin:6px;padding:.3em .8em;border:2px solid #ffb703;border-radius:99px}
+</style></head><body><main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+// Формат вопроса: вопрос|ПРАВИЛЬНЫЙ|неверный|неверный|неверный
+const SETS={
+"Эрудиция":`Какая планета самая большая в Солнечной системе?|Юпитер|Сатурн|Нептун|Марс
+Сколько сердец у осьминога?|Три|Одно|Два|Восемь
+Химический символ золота?|Au|Ag|Zn|Go
+Какой океан самый большой?|Тихий|Атлантический|Индийский|Северный Ледовитый
+Столица Австралии?|Канберра|Сидней|Мельбурн|Перт
+Сколько костей у взрослого человека (обычно)?|206|106|306|406
+Кто написал «Евгения Онегина»?|Пушкин|Лермонтов|Гоголь|Толстой
+Какое животное самое высокое?|Жираф|Слон|Верблюд|Лось
+Сколько клеток на шахматной доске?|64|32|81|100
+Какой газ растения поглощают при фотосинтезе?|Углекислый|Кислород|Азот|Гелий
+В какой стране пирамиды Гизы?|Египет|Мексика|Перу|Судан
+Сколько градусов в сумме углов треугольника на плоскости?|180|90|270|360`,
+"Новый год":`Из какой страны традиция есть 12 виноградин под бой часов?|Испания|Италия|Греция|Чили
+В каком городе «живёт» российский Дед Мороз?|Великий Устюг|Суздаль|Кострома|Мурманск
+С какого года в России Новый год отмечают 1 января?|1700|1600|1812|1918
+Сколько лучей обычно у снежинки?|Шесть|Пять|Четыре|Восемь
+Кто такая Снегурочка Деду Морозу?|Внучка|Дочь|Жена|Сестра
+Как зовут Деда Мороза в Финляндии?|Йоулупукки|Санта-Клаус|Пер-Ноэль|Бабайка
+Какое дерево наряжают на Новый год?|Ель|Берёзу|Дуб|Клён
+В каком фильме герой улетает в Ленинград 31 декабря?|Ирония судьбы|Чародеи|Карнавальная ночь|Джентльмены удачи
+Какой месяц в южном полушарии соответствует нашему июлю по сезону?|Январь|Март|Сентябрь|Ноябрь
+Сколько раз бьют куранты в полночь (удары часов)?|12|10|24|6`,
+"Кино, игры, интернет":`Из каких блоков строят портал в Нижний мир в Minecraft?|Обсидиан|Булыжник|Алмазный блок|Кирпич
+Как зовут снеговика из «Холодного сердца»?|Олаф|Свен|Кристофф|Ханс
+На каком факультете учится Гарри Поттер?|Гриффиндор|Слизерин|Когтевран|Пуффендуй
+Кто живёт в ананасе на дне океана?|Губка Боб|Патрик|Сквидвард|Немо
+Какого цвета Пикачу?|Жёлтый|Красный|Синий|Зелёный
+Как зовут зелёного огра из мультфильма DreamWorks?|Шрек|Халк|Фиона|Гринч
+Что означает «ИИ»?|Искусственный интеллект|Интернет-издание|Игровой интерфейс|Индекс интереса
+Какой герой носит щит со звездой?|Капитан Америка|Железный человек|Тор|Бэтмен
+Сколько фигур-тетрамино в классическом «Тетрисе»?|7|4|5|10
+Сколько игроков одной футбольной команды на поле в начале матча?|11|9|10|12`};
+const $=s=>document.querySelector(s),app=$('#app');
+const h=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mix=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const room=new URLSearchParams(location.search).get('r');
+if(location.protocol==='file:')app.innerHTML='<h1>Нужна ссылка</h1><p>Сначала разместите файл в интернете, иначе телефоны не подключатся.</p>';
+else if(!window.Peer||!window.QRCode)app.textContent='Не загрузились библиотеки. Проверьте интернет и обновите страницу.';
+else room?phone():tv();
+
+function tv(){
+ const code=Math.random().toString(36).slice(2,7),P={};let qs=[],n=0,q,state='lobby',who,locked=new Set,timer,voice=true;
+ const peer=new Peer('shchelk-'+code),url=location.origin+location.pathname+'?r='+code;
+ const list=()=>Object.values(P).sort((a,b)=>b.score-a.score);
+ const scores=()=>list().map(p=>`<span class="p">${h(p.name)}: ${p.score}</span>`).join('');
+ const say=t=>{if(!voice||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ru-RU';speechSynthesis.speak(u)};
+ const send=(p,m)=>p.c&&p.c.open&&p.c.send(m);
+ function sync(){for(const[id,p]of Object.entries(P)){
+   let m={v:'wait',score:p.score,text:'Смотрите на экран'};
+   if(state==='buzz')m={v:'buzz',score:p.score,off:locked.has(id)};
+   if(state==='answer'&&who===id)m={v:'ans',score:p.score,o:q.o};
+   send(p,m)}}
+ const wait=(s,f)=>{clearTimeout(timer);timer=setTimeout(f,s*1000)};
+ function lobby(){app.innerHTML=`<h1>Щелчок</h1><p>Наведите камеру телефона</p><div id="qr"></div><p>${h(url)}</p><div id="pl">${scores()}</div>
+  <h2>Выберите набор</h2>${[...Object.keys(SETS),'Всё вперемешку'].map(k=>`<button data-k="${k}">${k}</button>`).join('')}<br><label><input type="checkbox" id="v" style="width:auto" ${voice?'checked':''}> читать вопросы вслух</label>`;
+  new QRCode($('#qr'),{text:url,width:220,height:220});
+  app.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{if(!list().length)return alert('Сначала подключите хотя бы один телефон');voice=$('#v').checked;
+   const k=b.dataset.k;qs=mix((SETS[k]||Object.values(SETS).join('\n')).split('\n')).slice(0,15);n=0;list().forEach(p=>p.score=0);next()})}
+ function draw(msg,show){app.innerHTML=`<p>Вопрос ${n} из ${qs.length}</p><h2>${h(q.t)}</h2><div class="g">${q.o.map(o=>`<div class="o ${show&&o===q.a?'ok':''}">${h(o)}</div>`).join('')}</div><h2>${h(msg)}</h2><div>${scores()}</div>`}
+ function next(){if(n>=qs.length){state='end';sync();const l=list();app.innerHTML=`<h1>Победитель: ${h(l[0].name)}</h1><div>${scores()}</div><button id="again">Ещё раунд</button>`;say('Победитель: '+l[0].name);$('#again').onclick=()=>{state='lobby';lobby();sync()};return}
+  const[t,a,...w]=qs[n++].split('|');q={t,a,o:mix([a,...w])};locked=new Set;say(t);open('Жмите кнопку, когда знаете ответ')}
+ function open(msg){state='buzz';draw(msg);sync();wait(25,()=>reveal('Время вышло'))}
+ function reveal(msg){state='show';draw(msg,true);sync();wait(5,next)}
+ function miss(){const p=P[who];p.score-=50;locked.add(who);const m=`Мимо, ${p.name}! Минус 50`;say(m);
+  Object.keys(P).every(i=>locked.has(i))?reveal(m):open(m+'. Остальные, ваш шанс')}
+ peer.on('open',lobby);
+ peer.on('error',e=>app.innerHTML=`<p>Ошибка связи (${h(e.type)}). Обновите страницу.</p>`);
+ peer.on('connection',c=>c.on('data',m=>{
+  if(m.t==='join'){if(!P[m.id]&&list().length>=20)return c.send({v:'wait',text:'Мест нет'});
+   P[m.id]={score:0,...P[m.id],name:String(m.name).slice(0,16),c};if(state==='lobby')$('#pl').innerHTML=scores();return sync()}
+  const p=P[m.id];if(!p)return;
+  if(m.t==='buzz'&&state==='buzz'&&!locked.has(m.id)){who=m.id;state='answer';draw('Отвечает '+p.name);sync();wait(12,miss)}
+  else if(m.t==='ans'&&state==='answer'&&who===m.id){if(q.o[m.i]===q.a){p.score+=100;say(`Верно, ${p.name}!`);reveal(`Верно! ${p.name} +100`)}else miss()}
+ }));
+}
+
+function phone(){
+ let id,name='';try{id=localStorage.id||(localStorage.id=Math.random().toString(36).slice(2));name=localStorage.nm||''}catch(e){id=Math.random().toString(36).slice(2)}
+ app.innerHTML=`<h1>Щелчок</h1><input id="n" maxlength="16" placeholder="Ваше имя" value="${h(name)}"><br><button id="go">Войти в игру</button>`;
+ $('#go').onclick=()=>{name=$('#n').value.trim();if(!name)return;try{localStorage.nm=name}catch(e){}
+  app.innerHTML='<h2>Подключаемся…</h2>';const peer=new Peer();
+  const fail=()=>app.innerHTML='<h2>Нет связи с телевизором</h2><p>Подключитесь к тому же Wi-Fi и обновите страницу.</p>';
+  peer.on('error',fail);peer.on('open',()=>{const c=peer.connect('shchelk-'+room,{reliable:true});
+   const send=m=>c.send({...m,id});c.on('open',()=>send({t:'join',name}));c.on('close',fail);
+   c.on('data',m=>{const head=`<p>${h(name)}: ${m.score??0}</p>`;
+    if(m.v==='buzz'){app.innerHTML=head+`<button id="buzz" ${m.off?'disabled':''}>Жми!</button>`;$('#buzz').onclick=()=>send({t:'buzz'})}
+    else if(m.v==='ans'){app.innerHTML=head+'<h2>Вы первые! Выбирайте</h2>'+m.o.map((o,i)=>`<button class="w" data-i="${i}">${h(o)}</button>`).join('');
+     app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>send({t:'ans',i:+b.dataset.i}))}
+    else app.innerHTML=head+`<h2>${h(m.text)}</h2>`})})}
+}
+</script></body></html>
