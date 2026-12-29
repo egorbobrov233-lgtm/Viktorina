@@ -12,22 +12,26 @@ input{width:90%;max-width:420px;text-align:center}.w{display:block;width:100%;ma
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 // Связь телефонов с телевизором через открытый MQTT-сервер
-const BROKER='wss://broker.emqx.io:8084/mqtt';
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
 const emitter=o=>{const e={};o.on=(k,f)=>{e[k]=f};o.emit=(k,v)=>e[k]&&e[k](v);return o};
 function Peer(id){
  const me=id||'p'+Math.random().toString(36).slice(2,10),self=emitter({}),conns={};
- const mq=mqtt.connect(BROKER,{connectTimeout:10000});
  const pub=(t,m)=>mq.publish(t,JSON.stringify(m),{qos:1});
  let host,link,up=false;
- const t=setTimeout(()=>{if(!up)self.emit('error',{type:'network'})},15000);
- mq.on('message',(topic,buf)=>{let d;try{d=JSON.parse(buf)}catch(e){return}
+ let mq,t;
+ const message=(topic,buf)=>{let d;try{d=JSON.parse(buf)}catch(e){return}
   if(link)return link.emit('data',d);
   if(!d||!d.c||!d.m)return;
   const c=conns[d.c]||(conns[d.c]=emitter({open:true,send:m=>pub('shchelk/'+me+'/down/'+d.c,m)}));
   if(!c.ready){c.ready=true;self.emit('connection',c)}
-  c.emit('data',d.m)});
- mq.on('connect',()=>{if(up)return;up=true;clearTimeout(t);
-  if(id)mq.subscribe('shchelk/'+me+'/up',{qos:1},()=>self.emit('open'));else self.emit('open')});
+  c.emit('data',d.m)};
+ // телевизор перебирает серверы, телефон берёт тот же по номеру из ссылки
+ const start=i=>{const m=mq=mqtt.connect(BROKERS[i],{connectTimeout:8000});
+  m.on('message',message);
+  m.on('connect',()=>{if(up)return;up=true;self.b=i;clearTimeout(t);
+   if(id)m.subscribe('shchelk/'+me+'/up',{qos:1},()=>self.emit('open'));else self.emit('open')});
+  t=setTimeout(()=>{m.end(true);if(id&&i+1<BROKERS.length)start(i+1);else self.emit('error',{type:'network'})},9000)};
+ start(id?0:+new URLSearchParams(location.search).get('b')||0);
  self.connect=target=>{host=target;link=emitter({send:m=>pub('shchelk/'+host+'/up',{c:me,m})});const c=link;
   mq.subscribe('shchelk/'+host+'/down/'+me,{qos:1},()=>c.emit('open'));return c};
  return self}
@@ -86,9 +90,9 @@ function tv(){
    if(state==='answer'&&who===id)m={v:'ans',score:p.score,o:q.o};
    send(p,m)}}
  const wait=(s,f)=>{clearTimeout(timer);timer=setTimeout(f,s*1000)};
- function lobby(){app.innerHTML=`<h1>Щелчок</h1><p>Наведите камеру телефона</p><div id="qr"></div><p>${h(url)}</p><div id="pl">${scores()}</div>
+ function lobby(){app.innerHTML=`<h1>Щелчок</h1><p>Наведите камеру телефона</p><div id="qr"></div><p>${h(url+'&b='+peer.b)}</p><div id="pl">${scores()}</div>
   <h2>Выберите набор</h2>${[...Object.keys(SETS),'Всё вперемешку'].map(k=>`<button data-k="${k}">${k}</button>`).join('')}<br><label><input type="checkbox" id="v" style="width:auto" ${voice?'checked':''}> читать вопросы вслух</label>`;
-  new QRCode($('#qr'),{text:url,width:220,height:220});
+  new QRCode($('#qr'),{text:url+'&b='+peer.b,width:220,height:220});
   app.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{if(!list().length)return alert('Сначала подключите хотя бы один телефон');voice=$('#v').checked;
    const k=b.dataset.k;qs=mix((SETS[k]||Object.values(SETS).join('\n')).split('\n')).slice(0,15);n=0;list().forEach(p=>p.score=0);next()})}
  function draw(msg,show){app.innerHTML=`<p>Вопрос ${n} из ${qs.length}</p><h2>${h(q.t)}</h2><div class="g">${q.o.map(o=>`<div class="o ${show&&o===q.a?'ok':''}">${h(o)}</div>`).join('')}</div><h2>${h(msg)}</h2><div>${scores()}</div>`}
@@ -100,7 +104,7 @@ function tv(){
   Object.keys(P).every(i=>locked.has(i))?reveal(m):open(m+'. Остальные, ваш шанс')}
  app.innerHTML='<h2>Подключаемся…</h2>';
  peer.on('open',lobby);
- peer.on('error',e=>app.innerHTML=`<p>Ошибка связи (${h(e.type)}). Обновите страницу.</p>`);
+ peer.on('error',e=>app.innerHTML=`<p>Ни один из трёх серверов связи не отвечает (версия 3). Включите или выключите VPN и обновите страницу.</p>`);
  peer.on('connection',c=>c.on('data',m=>{
   if(m.t==='join'){if(!P[m.id]&&list().length>=20)return c.send({v:'wait',text:'Мест нет'});
    P[m.id]={score:0,...P[m.id],name:String(m.name).slice(0,16),c};if(state==='lobby')$('#pl').innerHTML=scores();return sync()}
@@ -115,7 +119,7 @@ function phone(){
  app.innerHTML=`<h1>Щелчок</h1><input id="n" maxlength="16" placeholder="Ваше имя" value="${h(name)}"><br><button id="go">Войти в игру</button>`;
  $('#go').onclick=()=>{name=$('#n').value.trim();if(!name)return;try{localStorage.nm=name}catch(e){}
   app.innerHTML='<h2>Подключаемся…</h2>';const peer=new Peer();
-  const fail=()=>app.innerHTML='<h2>Нет связи с телевизором</h2><p>Подключитесь к тому же Wi-Fi и обновите страницу.</p>';
+  const fail=()=>app.innerHTML='<h2>Нет связи с телевизором</h2><p>Отсканируйте QR-код заново. Если не поможет, включите или выключите VPN.</p>';
   peer.on('error',fail);peer.on('open',()=>{const c=peer.connect('shchelk-'+room,{reliable:true});
    const send=m=>c.send({...m,id});let got=false;c.on('open',()=>{send({t:'join',name});setTimeout(()=>{if(!got)fail()},10000)});c.on('close',fail);
    c.on('data',m=>{got=true;const head=`<p>${h(name)}: ${m.score??0}</p>`;
